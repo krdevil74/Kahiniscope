@@ -35,11 +35,14 @@ import { SectionCaption } from "../src/components/SectionCaption";
 import { useSession } from "../src/lib/auth";
 import {
   indexBy,
+  useArchivedYears,
+  useEarliestArchivedYear,
   useEarliestPaidYear,
   useEpisodes,
   useMonthlyPaidTotals,
   useNow,
   usePaidInMonth,
+  usePaymentArchive,
   usePayments,
   usePendingPayments,
   useTeam,
@@ -62,12 +65,21 @@ import {
   yearsFrom,
   type MonthSlot,
 } from "../src/lib/payment-history.ts";
+import {
+  archivedInMonth,
+  earlierYear,
+  foldedMonthNote,
+  paidAllTime,
+  withArchivedMonths,
+  yearNote,
+  yearsOf,
+  yearsPaid,
+} from "../src/lib/payment-archive.ts";
 import { byName } from "../src/lib/assign";
 import { episodeLabel } from "../src/lib/format.ts";
 import type { Episode } from "../src/lib/model";
 import {
   breakdownOf,
-  earningsFor,
   ESTIMATE_DISCLAIMER,
   money,
   moreLabel,
@@ -134,7 +146,11 @@ function AdminPayments() {
   // picks one.
   const [year, setYear] = useState<number | null>(null);
   const [selected, setSelected] = useState<MonthSlot | null>(null);
-  const earliestYear = useEarliestPaidYear(isAdmin);
+  // The first year anything was paid: the oldest loose payment, or the oldest
+  // folded year if the payments from before it have been added up already.
+  const earliestLoose = useEarliestPaidYear(isAdmin);
+  const earliestFolded = useEarliestArchivedYear(isAdmin);
+  const earliestYear = earlierYear(earliestLoose, earliestFolded);
   const years = useMemo(() => yearsFrom(earliestYear, now), [earliestYear, now]);
 
   const months = useMemo(
@@ -142,13 +158,20 @@ function AdminPayments() {
     [year, now]
   );
   const {
-    data: totals,
+    data: looseTotals,
     loading: totalsLoading,
     error: totalsError,
     degraded,
     partial,
     reload: reloadTotals,
   } = useMonthlyPaidTotals(months, isAdmin);
+
+  // Payments older than a year are no longer documents of their own — each
+  // person's are one total a year, month by month. Added back here so a
+  // folded month draws the bar it always drew, not an empty one.
+  const archives = useArchivedYears(useMemo(() => yearsOf(months), [months]), isAdmin);
+  const totals = useMemo(() => withArchivedMonths(looseTotals, archives), [looseTotals, archives]);
+  const foldedInSelected = selected ? archivedInMonth(archives, selected) : { total: 0, count: 0 };
 
   // Only the month on screen is ever fetched as documents.
   const {
@@ -163,7 +186,9 @@ function AdminPayments() {
     [monthPayments, byUid]
   );
   const monthPage = pageOf(monthSorted, monthShown);
-  const monthTotal = monthPayments.reduce((sum, p) => sum + (p.finalAmount ?? 0), 0);
+  const monthTotal =
+    monthPayments.reduce((sum, p) => sum + (p.finalAmount ?? 0), 0) + foldedInSelected.total;
+  const monthCount = monthPayments.length + foldedInSelected.count;
 
   function pickMonth(slot: MonthSlot) {
     // Tapping the open month closes it, so the chart is never a trap.
@@ -301,8 +326,16 @@ function AdminPayments() {
             <SectionCaption>
               {monthError
                 ? monthUnreadable(selected)
-                : monthSummary(selected, monthPayments.length, money(monthTotal))}
+                : monthSummary(selected, monthCount, money(monthTotal))}
             </SectionCaption>
+
+            {/* Part of this month is only a total now. Said, so the list
+                being shorter than the heading is not a mystery. */}
+            {foldedInSelected.count > 0 ? (
+              <AppText style={[type.metaXSmall, { color: colors.faint, paddingHorizontal: 4 }]}>
+                {foldedMonthNote(foldedInSelected.count, money(foldedInSelected.total))}
+              </AppText>
+            ) : null}
 
             {monthLoading && monthPayments.length === 0 ? (
               <AppText style={[type.metaXSmall, { color: colors.faint, paddingHorizontal: 4 }]}>
@@ -310,7 +343,7 @@ function AdminPayments() {
               </AppText>
             ) : null}
 
-            {!monthLoading && monthPayments.length === 0 ? (
+            {!monthLoading && monthPayments.length === 0 && foldedInSelected.count === 0 ? (
               monthError ? (
                 <EmptyState
                   title="That month would not load"
@@ -584,10 +617,18 @@ function MemberPayments() {
   const now = useNow();
   const { user, isApproved } = useSession();
   const { data: payments } = usePayments({ uid: user?.uid, enabled: Boolean(user) && isApproved });
+  // Payments older than a year, kept as one total per year.
+  const { data: archives } = usePaymentArchive({ uid: user?.uid, enabled: Boolean(user) && isApproved });
   const { data: episodes } = useEpisodes(isApproved);
 
   const byEpisode = useMemo(() => indexBy(episodes, (e) => e.id), [episodes]);
-  const summary = useMemo(() => earningsFor(payments), [payments]);
+  const allTime = useMemo(() => paidAllTime(payments, archives), [payments, archives]);
+
+  // Year by year: one total each, whether the payments behind it are still
+  // listed below or have been folded into it. The newest year is open first.
+  const byYear = useMemo(() => yearsPaid(payments, archives), [payments, archives]);
+  const [pickedYear, setPickedYear] = useState<number | null>(null);
+  const shownYear = byYear.find((y) => y.year === pickedYear) ?? byYear[0] ?? null;
 
   const paid = useMemo(
     () =>
@@ -647,7 +688,7 @@ function MemberPayments() {
                 marginTop: 6,
               }}
             >
-              {money(summary.paid)}
+              {money(allTime.total)}
             </AppText>
             <AppText
               style={{
@@ -658,21 +699,55 @@ function MemberPayments() {
                 marginTop: 6,
               }}
             >
-              {`across ${paid.length} ${paid.length === 1 ? "task" : "tasks"}`}
+              {`across ${allTime.count} ${allTime.count === 1 ? "payment" : "payments"}`}
             </AppText>
           </View>
           {/* Only once there is something to stamp. A PAID mark over ₹0 is a
               claim about money that has not moved. */}
-          {paid.length > 0 ? <PaidStamp /> : null}
+          {allTime.count > 0 ? <PaidStamp /> : null}
         </View>
+
+        {/* What was earned in a given year. Payments older than a year are no
+            longer listed one by one — they are added up into one total per
+            year — so this is where an old year is read. */}
+        {shownYear ? (
+          <>
+            <Ribbon label="Year by year" tone={colors.money} />
+            <View style={{ gap: spacing.cardsTight, marginTop: spacing.cardsTight }}>
+              {byYear.length > 1 ? (
+                <YearFilter
+                  years={byYear.map((y) => y.year)}
+                  selected={shownYear.year}
+                  flavour="money"
+                  hideRolling
+                  onSelect={(year) => setPickedYear(year)}
+                />
+              ) : null}
+              <Block
+                label={`Paid in ${shownYear.year}`}
+                value={money(shownYear.total)}
+                note={yearNote(shownYear)}
+                flavour="money"
+                loud={false}
+              />
+            </View>
+          </>
+        ) : null}
 
         <Ribbon label="Paid tasks" tone={colors.money} />
 
         {paid.length === 0 ? (
+          allTime.count > 0 ? (
+            <EmptyState
+              title="Nothing paid in the last year"
+              detail="Older payments are kept as one total per year — pick the year above."
+            />
+          ) : (
           <EmptyState
             title="Nothing paid yet"
             detail="Once an admin pays for a task you submitted, it appears here."
           />
+          )
         ) : null}
 
         {paidPage.shown.map((payment) => (

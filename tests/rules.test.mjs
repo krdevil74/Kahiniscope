@@ -136,6 +136,24 @@ beforeEach(async () => {
     });
     await setDoc(doc(db, "payments", "pay-theirs"), payment({ uid: OTHER_MEMBER }));
 
+    // A year of folded payments: one total per person per year.
+    await setDoc(doc(db, "paymentArchive", `${MEMBER}_2025`), {
+      uid: MEMBER,
+      year: 2025,
+      total: 1150,
+      count: 5,
+      fromAdvance: 0,
+      months: { 2: { total: 900, count: 3 }, 11: { total: 250, count: 2 } },
+    });
+    await setDoc(doc(db, "paymentArchive", `${OTHER_MEMBER}_2025`), {
+      uid: OTHER_MEMBER,
+      year: 2025,
+      total: 400,
+      count: 1,
+      fromAdvance: 0,
+      months: { 6: { total: 400, count: 1 } },
+    });
+
     // The screenshot of a transfer. `uid` is on the document so the rule does
     // not have to get() the payment to answer "is this yours".
     await setDoc(doc(db, "paymentProofs", "pay-mine"), {
@@ -660,6 +678,25 @@ test("payments: an admin reads everybody's, and still writes none", async () => 
   const db = asAdmin();
   await assertSucceeds(getDoc(doc(db, "payments", "pay-mine")));
   await assertFails(updateDoc(doc(db, "payments", "pay-mine"), { status: "paid" }));
+});
+
+test("yearly payment totals: a member reads their own years and writes none", async () => {
+  const db = asMember();
+  await assertSucceeds(getDoc(doc(db, "paymentArchive", `${MEMBER}_2025`)));
+  await assertSucceeds(getDocs(query(collection(db, "paymentArchive"), where("uid", "==", MEMBER))));
+  await assertFails(getDoc(doc(db, "paymentArchive", `${OTHER_MEMBER}_2025`)));
+  await assertFails(getDocs(collection(db, "paymentArchive")));
+  // A total somebody could edit would not be a record of what was paid.
+  await assertFails(updateDoc(doc(db, "paymentArchive", `${MEMBER}_2025`), { total: 99999 }));
+  await assertFails(setDoc(doc(db, "paymentArchive", `${MEMBER}_2024`), { uid: MEMBER, year: 2024, total: 1 }));
+});
+
+test("yearly payment totals: an admin reads everybody's year, and writes none", async () => {
+  const db = asAdmin();
+  const year = await getDocs(query(collection(db, "paymentArchive"), where("year", "==", 2025)));
+  assert.equal(year.size, 2);
+  await assertFails(updateDoc(doc(db, "paymentArchive", `${MEMBER}_2025`), { total: 0 }));
+  await assertFails(deleteDoc(doc(db, "paymentArchive", `${MEMBER}_2025`)));
 });
 
 test("payment screenshots: a member reads their own and writes none", async () => {

@@ -109,7 +109,8 @@ export const DEFAULT_QUIET_HOURS = {
  * for them.
  */
 /**
- * Nothing is kept longer than a year. See functions/src/retention.ts — the
+ * Nothing is kept longer than a year, except payments, which are folded into
+ * yearly totals rather than deleted. See functions/src/retention.ts — the
  * floor is 90 days regardless of what is written here.
  */
 export const DEFAULT_RETENTION = {

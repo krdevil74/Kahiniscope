@@ -629,6 +629,15 @@ rules without the trigger means no member can open any script.
 - **Retention is one year** for episodes, tasks and reminderLog, with a
   90-day floor whatever the settings say. The privacy policy states this, so
   changing one means changing the other.
+- **Payments are never deleted, only folded** (6 December 2026). The same
+  weekly sweep adds each *paid* payment older than the window to
+  `paymentArchive/{uid}_{year}` — one total per person per Dhaka calendar year,
+  with a month-by-month split — and removes it in the same transaction.
+  Pending payments are never touched. `payments`, `advances` and
+  `paymentArchive` are off the manual purge list. The privacy policy and the
+  account-deletion page were rewritten to say so. `fresh-start` still empties
+  everything but `users` and `settings`, archive included — it is a wipe of
+  test data, not a retention tool.
 - **`asia-south1` would have been the better home for the database.** Same
   distance from Dhaka, full service coverage, one region instead of two. Not
   worth moving now — a Firestore location cannot be changed.

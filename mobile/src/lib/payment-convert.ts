@@ -10,6 +10,7 @@ import type { DocumentData, DocumentSnapshot, QueryDocumentSnapshot } from "fire
 
 import { toDate, toId, toNumber, toStringOrNull } from "./convert.ts";
 import { EMPTY_RATES, type Rates, type TaskStatus } from "./model.ts";
+import type { ArchivedYear } from "./payment-archive.ts";
 import type { PaymentProof } from "./payment-proof.ts";
 import type { Advance, Payment, PaymentStatus, PayUnit } from "./payments.ts";
 
@@ -112,5 +113,29 @@ export function toAdvance(snap: QueryDocumentSnapshot<DocumentData>): Advance {
     amount: toNumber(d.amount),
     note: toStringOrNull(d.note),
     createdAt: toDate(d.createdAt),
+  };
+}
+
+/**
+ * One person's folded year — payments older than a year, added up by the
+ * retention sweep. Written by the server only; read defensively anyway, since
+ * a figure here is all that is left of the payments behind it.
+ */
+export function toArchivedYear(snap: QueryDocumentSnapshot<DocumentData>): ArchivedYear {
+  const d = snap.data();
+  const months: ArchivedYear["months"] = {};
+  const raw = (d.months ?? {}) as Record<string, { total?: unknown; count?: unknown }>;
+  for (const [key, value] of Object.entries(raw)) {
+    const month = Number(key);
+    if (!Number.isInteger(month) || month < 1 || month > 12) continue;
+    months[month] = { total: amount(value?.total) ?? 0, count: amount(value?.count) ?? 0 };
+  }
+  return {
+    uid: typeof d.uid === "string" ? d.uid : "",
+    year: typeof d.year === "number" ? d.year : 0,
+    total: amount(d.total) ?? 0,
+    count: amount(d.count) ?? 0,
+    fromAdvance: amount(d.fromAdvance) ?? 0,
+    months,
   };
 }

@@ -70,10 +70,18 @@ its own terms.
 
 ## How long it is kept
 
-**Nothing is kept longer than one year.** Episodes, tasks and the record of
-reminders sent are deleted automatically once they are more than a year old —
-a job runs weekly and removes them. This is not something you have to ask for;
-it happens on its own.
+**Work records are not kept longer than one year.** Episodes, tasks and the
+record of reminders sent are deleted automatically once they are more than a
+year old — a job runs weekly and removes them. This is not something you have
+to ask for; it happens on its own.
+
+**Payment records are the exception.** What you were paid is kept, because it
+may be needed long after the work — for your own accounts, or to settle a
+question about money. Once a payment is more than a year old, the individual
+record is deleted and its amount is added to a single total for that calendar
+year: how much you were paid that year and in how many payments, by month.
+Nothing else about the work is kept with it. You can see these yearly totals
+on the Payments screen of the app.
 
 Your user record — name, email, phone, craft — is kept for as long as you are
 part of the team, because it is what lets work be assigned to you. Ask to be

@@ -47,6 +47,11 @@ export interface PurgeTarget {
  * account that can still sign in and has nothing to sign in to.
  * `settings/global` is a single document the entire app reads on every
  * screen. Neither belongs behind a date box.
+ *
+ * Nor does money. `payments`, `advances` and `paymentArchive` are absent on
+ * purpose: payment records are never deleted, only folded into one total per
+ * person per year once they are old (functions/src/payment-archive.ts). A
+ * date box that could delete them would make that promise worth nothing.
  */
 export const PURGE_TARGETS: readonly PurgeTarget[] = [
   {
@@ -68,24 +73,12 @@ export const PURGE_TARGETS: readonly PurgeTarget[] = [
     hasSubcollections: false,
   },
   {
-    collection: "payments",
-    dateField: "approvedAt",
-    describes: "payment records, by when the work was approved",
-    hasSubcollections: false,
-  },
-  {
     // Ordinarily swept by its own daily job thirty days after upload; on the
     // list because an admin clearing out a date range should not have to leave
     // the screenshots behind.
     collection: "paymentProofs",
     dateField: "uploadedAt",
     describes: "payment screenshots, by when they were uploaded",
-    hasSubcollections: false,
-  },
-  {
-    collection: "advances",
-    dateField: "createdAt",
-    describes: "advances, by when they were recorded",
     hasSubcollections: false,
   },
 ];
