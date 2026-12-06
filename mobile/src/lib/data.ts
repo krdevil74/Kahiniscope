@@ -32,7 +32,8 @@ import { toBool, toDate, toId, toNumber, toStringArray, toStringOrNull } from ".
 import { byName } from "./assign";
 import { craftsFrom } from "./crafts";
 import { episodeStatusFrom, isBroadcast, storedValuesFor } from "./episode-status.ts";
-import { ratesFrom, taskStatusFrom, toAdvance, toPayment } from "./payment-convert.ts";
+import { ratesFrom, taskStatusFrom, toAdvance, toArchivedYear, toPayment } from "./payment-convert.ts";
+import type { ArchivedYear } from "./payment-archive.ts";
 import { monthKey, monthRange, type MonthSlot } from "./months.ts";
 import { bucketByMonth, type MonthTotal } from "./payment-history.ts";
 import {
@@ -655,6 +656,81 @@ export function usePayments(
   const { uid, enabled = true } = options;
   const constraints = useMemo(() => (uid ? [where("uid", "==", uid)] : []), [uid]);
   return useCollection("payments", toPayment, constraints, enabled);
+}
+
+/**
+ * A member's folded years: payments older than a year, kept as one total per
+ * year (see lib/payment-archive.ts). One small document a year, so the whole
+ * set is read — a member's total is wrong without every one of them.
+ */
+export function usePaymentArchive(
+  options: { uid?: string; enabled?: boolean } = {}
+): Live<ArchivedYear[]> {
+  const { uid, enabled = true } = options;
+  const constraints = useMemo(() => (uid ? [where("uid", "==", uid)] : []), [uid]);
+  return useCollection("paymentArchive", toArchivedYear, constraints, enabled && Boolean(uid));
+}
+
+/**
+ * Everybody's folded totals for some years — what the admin's month bars add
+ * back for months whose payments have been folded. One document per person per
+ * year, so this is the size of the team, not of the history. A one-shot read:
+ * a folded year only changes on a Sunday morning.
+ */
+export function useArchivedYears(years: readonly number[], enabled = true): ArchivedYear[] {
+  const [data, setData] = useState<ArchivedYear[]>([]);
+  const key = years.join(",");
+
+  useEffect(() => {
+    if (!enabled || years.length === 0) {
+      setData([]);
+      return;
+    }
+    let live = true;
+    // `in` takes up to 30 values; a chart spans one or two years.
+    retrying(() =>
+      getDocs(query(collection(db, "paymentArchive"), where("year", "in", years.slice(0, 30))))
+    )
+      .then((snap) => {
+        if (live) setData(snap.docs.map(toArchivedYear));
+      })
+      .catch((err) => {
+        // Not fatal: the loose payments still draw. The cost is that folded
+        // months read low, which the month note says when one is opened.
+        console.warn("payment archive", err);
+        if (live) setData([]);
+      });
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, enabled]);
+
+  return data;
+}
+
+/** The first folded year, so the year filter reaches back past what is loose. */
+export function useEarliestArchivedYear(enabled = true): number | null {
+  const [year, setYear] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    retrying(() =>
+      getDocs(query(collection(db, "paymentArchive"), orderBy("year", "asc"), fsLimit(1)))
+    )
+      .then((snap) => {
+        if (!live || snap.empty) return;
+        const first = toArchivedYear(snap.docs[0]).year;
+        if (first > 0) setYear(first);
+      })
+      .catch((err) => console.warn("earliest folded year", err));
+    return () => {
+      live = false;
+    };
+  }, [enabled]);
+
+  return year;
 }
 
 /**

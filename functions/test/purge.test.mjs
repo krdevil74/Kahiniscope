@@ -25,13 +25,17 @@ test("only the listed collections, and users is not one of them", () => {
   assert.equal(targetFor("reminderLog").dateField, "sentAt");
   assert.equal(targetFor("tasks").dateField, "assignedAt");
   assert.equal(targetFor("episodes").dateField, "airDate");
-  assert.equal(targetFor("payments").dateField, "approvedAt");
-  assert.equal(targetFor("advances").dateField, "createdAt");
 
   // A user document is half of an account. Deleting one by date leaves an
   // Auth record that can still sign in and has nothing to sign in to.
   assert.throws(() => targetFor("users"), /not a collection this job will purge/);
   assert.throws(() => targetFor("settings"), /not a collection this job will purge/);
+
+  // Payment records are never deleted, only folded into yearly totals by the
+  // retention sweep. No date box may reach them.
+  assert.throws(() => targetFor("payments"), /not a collection this job will purge/);
+  assert.throws(() => targetFor("advances"), /not a collection this job will purge/);
+  assert.throws(() => targetFor("paymentArchive"), /not a collection this job will purge/);
 
   // A near miss must not quietly become a no-op against Firestore.
   assert.throws(() => targetFor("reminderlog"), /Allowed: /);

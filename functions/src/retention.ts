@@ -1,7 +1,8 @@
 /**
  * Data retention: nothing older than a year.
  *
- * Episodes, tasks and reminder logs are swept weekly. What gets deleted is
+ * Episodes, tasks and reminder logs are swept weekly. Payments are the
+ * exception: they are never deleted, only folded into yearly totals. What gets deleted is
  * decided by `cutoffFor`, which is pure and tested — deleting production data
  * on a schedule is exactly the kind of thing that should not rest on a date
  * comparison nobody has looked at.
@@ -14,6 +15,9 @@
  *  - **Episodes go by air date, tasks by when they were assigned.** Each
  *    collection is judged on its own clock rather than by chasing references,
  *    so a slow sweep can never half-delete an episode.
+ *  - **Payments are not deleted, they are folded.** A paid payment older
+ *    than the window is added to one total per person per year and only then
+ *    removed; a pending one is never touched. See payment-archive.ts.
  *  - **Everything is counted and logged.** A silent deletion job is a job
  *    nobody can audit after the fact.
  *
@@ -27,6 +31,7 @@ import { onSchedule } from "firebase-functions/v2/scheduler";
 import { logger } from "firebase-functions/v2";
 
 import { SCHEDULER_REGION } from "./config";
+import { runPaymentFold } from "./payment-archive";
 import { TIME_ZONE } from "./escalation/decide";
 
 /** Kept for a year unless settings/global says otherwise. */
@@ -72,6 +77,8 @@ export interface SweepSummary {
   episodes: number;
   tasks: number;
   reminderLog: number;
+  /** Paid payments folded into yearly totals — added up, then removed. */
+  paymentsFolded: number;
   cutoff: string;
   skipped?: string;
 }
@@ -98,7 +105,14 @@ export async function runRetentionSweep(now: Date = new Date()): Promise<SweepSu
 
   if (!retention.enabled) {
     logger.info("Retention sweep skipped — switched off in settings/global");
-    return { episodes: 0, tasks: 0, reminderLog: 0, cutoff: "", skipped: "disabled" };
+    return {
+      episodes: 0,
+      tasks: 0,
+      reminderLog: 0,
+      paymentsFolded: 0,
+      cutoff: "",
+      skipped: "disabled",
+    };
   }
 
   const cutoff = Timestamp.fromDate(cutoffFor(now, retention.days));
@@ -118,10 +132,15 @@ export async function runRetentionSweep(now: Date = new Date()): Promise<SweepSu
     ),
   ]);
 
+  // After the deletes, and on its own: a fold is a transaction per person per
+  // year, and a failure in it must not be what stops the logs being swept.
+  const { folded: paymentsFolded } = await runPaymentFold(cutoff.toDate());
+
   const summary: SweepSummary = {
     episodes,
     tasks,
     reminderLog,
+    paymentsFolded,
     cutoff: cutoff.toDate().toISOString(),
   };
 

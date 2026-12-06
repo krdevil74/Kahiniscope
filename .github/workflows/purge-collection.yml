@@ -37,9 +37,9 @@ on:
           - reminderLog
           - tasks
           - episodes
-          - payments
+          # payments, advances and paymentArchive are deliberately not here:
+          # payment records are never deleted, only folded into yearly totals.
           - paymentProofs
-          - advances
       before:
         description: 'Delete documents dated before this day, YYYY-MM-DD (midnight, Asia/Dhaka)'
         required: true

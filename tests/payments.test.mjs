@@ -51,6 +51,7 @@ import { connectFunctionsEmulator, getFunctions, httpsCallable } from "firebase/
 // this emulator, because emulators:exec has set FIRESTORE_EMULATOR_HOST.
 import "../functions/lib/index.js";
 import { PROOF_TTL_DAYS, runProofSweep } from "../functions/lib/payment-proof.js";
+import { archiveId, paidYearMonth, runPaymentFold } from "../functions/lib/payment-archive.js";
 
 const OWNER_EMAIL = "owner@kahiniscope.test";
 const REGION = "asia-south2";
@@ -969,4 +970,72 @@ test("a member reads their own advances and nobody else's", async () => {
   await assert.rejects(() =>
     updateDoc(doc(artist.db, "users", artistUser.uid), { balance: 999999 })
   );
+});
+
+// ---------------------------------------------------------------------------
+// Old payments become yearly totals
+//
+// Last in this file on purpose: it folds every paid payment the suite has made,
+// which is the honest way to check the totals — against everything, not
+// against a handful seeded for the occasion.
+// ---------------------------------------------------------------------------
+
+test("old paid payments fold into one total per person per year, and pending ones stay", async () => {
+  const before = (await getDocs(collection(owner.db, "payments"))).docs.map((d) => ({
+    id: d.id,
+    ...d.data(),
+  }));
+  const paid = before.filter((p) => p.status === "paid");
+  const pending = before.filter((p) => p.status !== "paid");
+  assert.ok(paid.length > 0, "the suite has paid somebody by now");
+  assert.ok(pending.length > 0, "and still owes somebody something");
+
+  // What each archive should come to, added up here from the documents.
+  const expected = new Map();
+  for (const p of paid) {
+    const { year } = paidYearMonth(p.paidAt.toDate());
+    const id = archiveId(p.uid, year);
+    const e = expected.get(id) ?? { total: 0, count: 0 };
+    e.total += p.finalAmount ?? 0;
+    e.count += 1;
+    expected.set(id, e);
+  }
+
+  // A cutoff a day ahead makes every payment "older than the window".
+  const cutoff = new Date(Date.now() + 86_400_000);
+  const first = await runPaymentFold(cutoff);
+  assert.equal(first.folded, paid.length);
+  assert.equal(first.archives, expected.size);
+
+  // Every paid payment is gone, every pending one is exactly where it was.
+  const after = (await getDocs(collection(owner.db, "payments"))).docs.map((d) => d.id).sort();
+  assert.deepEqual(after, pending.map((p) => p.id).sort());
+
+  for (const [id, e] of expected) {
+    const archive = await read("paymentArchive", id);
+    assert.equal(archive.total, e.total, `${id} adds up`);
+    assert.equal(archive.count, e.count, `${id} counts every payment`);
+  }
+
+  // Run again: nothing left to fold, and no total grows by being folded twice.
+  const second = await runPaymentFold(cutoff);
+  assert.equal(second.folded, 0);
+  const artistYear = archiveId(artistUser.uid, paidYearMonth(new Date()).year);
+  const was = await read("paymentArchive", artistYear);
+  assert.equal(was.total, expected.get(artistYear).total);
+
+  // A payment that crosses the line later adds to the same total, not a new one.
+  await paidPayment(250);
+  const third = await runPaymentFold(new Date(Date.now() + 86_400_000));
+  assert.equal(third.folded, 1);
+  const now = await read("paymentArchive", artistYear);
+  assert.equal(now.total, was.total + 250);
+  assert.equal(now.count, was.count + 1);
+
+  // The artist reads their own years, and only theirs.
+  const mine = await getDocs(
+    query(collection(artist.db, "paymentArchive"), where("uid", "==", artistUser.uid))
+  );
+  assert.ok(mine.docs.some((d) => d.id === artistYear));
+  await assert.rejects(() => getDocs(collection(artist.db, "paymentArchive")));
 });

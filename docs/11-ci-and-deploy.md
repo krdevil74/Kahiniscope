@@ -202,6 +202,13 @@ Episodes, tasks and reminder logs older than **one year** are deleted
 automatically. `purgeOldData` runs weekly — Sundays at 03:00 Dhaka, well clear
 of the 09:00 escalation pass so the two never argue about the same documents.
 
+**Payments are the exception, and are never deleted.** The same sweep takes
+every *paid* payment older than the window, adds it to one total per person
+per year in `paymentArchive/{uid}_{year}`, and only then removes it — in one
+transaction, so a payment is either still there or already counted, never
+neither and never twice. A *pending* payment is never touched, however old.
+See `docs/13-payments.md`, "Old payments become yearly totals".
+
 Weekly rather than daily on purpose: the volume is a few hundred documents a
 year, and a job that deletes production data should run as rarely as it can
 while still doing its job.
@@ -265,9 +272,13 @@ script.
   not negotiable from the form, because an escape hatch is what a mistyped
   year would use. The day that has to have passed is Dhaka's, not UTC's.
 - **Each collection is judged on the same clock the sweep uses** — episodes by
-  `airDate`, tasks by `assignedAt`, logs by `sentAt`, payments by `approvedAt`,
-  advances by `createdAt` — so the automatic job and the manual one can never
-  disagree about what old means.
+  `airDate`, tasks by `assignedAt`, logs by `sentAt`, screenshots by
+  `uploadedAt` — so the automatic job and the manual one can never disagree
+  about what old means.
+- **Money is not on the list.** `payments`, `advances` and `paymentArchive`
+  cannot be picked. Payment records are never deleted: the weekly sweep folds
+  paid ones older than a year into one total per person per year
+  (`docs/13-payments.md`, "Old payments become yearly totals").
 - **Subcollections go with their parent.** Firestore does not cascade, so
   deleting `episodes/EP-12` on its own would leave `episodes/EP-12/private/roster`
   behind: unreachable from the app, still stored, still readable by anyone who

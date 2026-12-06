@@ -24,7 +24,7 @@ import { MemberHeader } from "../src/components/MemberHeader";
 import { MemberTabs } from "../src/components/MemberTabs";
 import { SectionCaption } from "../src/components/SectionCaption";
 import { useSession } from "../src/lib/auth";
-import { useNow, usePayments, useTasks } from "../src/lib/data";
+import { useNow, usePaymentArchive, usePayments, useTasks } from "../src/lib/data";
 import { memberSummary, monthlyActivity } from "../src/lib/member-summary.ts";
 import { money } from "../src/lib/payments.ts";
 import { colors, fontFamily, radii, spacing } from "../src/theme/tokens";
@@ -38,8 +38,13 @@ export default function Summary() {
 
   const { data: tasks } = useTasks({ assigneeUid: uid, enabled });
   const { data: payments } = usePayments({ uid, enabled });
+  // Payments older than a year, folded into one total a year.
+  const { data: archives } = usePaymentArchive({ uid, enabled });
 
-  const summary = useMemo(() => memberSummary(tasks, payments, now), [tasks, payments, now]);
+  const summary = useMemo(
+    () => memberSummary(tasks, payments, now, archives),
+    [tasks, payments, now, archives]
+  );
   const activity = useMemo(() => monthlyActivity(tasks, now), [tasks, now]);
 
   if (!loading && !user) return <Redirect href="/sign-in" />;

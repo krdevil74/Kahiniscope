@@ -13,6 +13,7 @@
  */
 
 import type { Task } from "./model.ts";
+import { paidAllTime, type ArchivedYear } from "./payment-archive.ts";
 import { earningsFor, type Payment } from "./payments.ts";
 
 export interface MemberSummary {
@@ -30,7 +31,7 @@ export interface MemberSummary {
   paidLastMonth: number;
   /** Actually paid, in the last 365 days. */
   paidLastYear: number;
-  /** Actually paid, all time. */
+  /** Actually paid, all time — folded years included. */
   paidAllTime: number;
 }
 
@@ -46,7 +47,12 @@ function paidWithin(payments: readonly Payment[], now: Date, days: number): numb
 export function memberSummary(
   tasks: readonly Task[],
   payments: readonly Payment[],
-  now: Date
+  now: Date,
+  /**
+   * Payments older than a year, kept as one total a year. Without them "all
+   * time" would quietly shrink every week as old payments are folded away.
+   */
+  archives: readonly ArchivedYear[] = []
 ): MemberSummary {
   const earnings = earningsFor(payments);
 
@@ -58,7 +64,7 @@ export function memberSummary(
     paymentPendingPartial: earnings.pendingIncomplete,
     paidLastMonth: paidWithin(payments, now, 30),
     paidLastYear: paidWithin(payments, now, 365),
-    paidAllTime: earnings.paid,
+    paidAllTime: paidAllTime(payments, archives).total,
   };
 }
 

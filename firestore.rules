@@ -325,6 +325,23 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // ---- paymentArchive ---------------------------------------------------
+    //
+    // Payments are never deleted. Once a paid one is older than the retention
+    // window it is added to one total per person per year — {uid}_{year} —
+    // and only then removed (functions/src/payment-archive.ts). A member reads
+    // their own years with where('uid', '==', uid); an admin reads anybody's,
+    // to draw the month-by-month chart for a year that has been folded.
+    //
+    // Written by the retention sweep only. A total a client could edit would
+    // not be a record of what was paid.
+
+    match /paymentArchive/{archiveId} {
+      allow read: if isAdmin()
+        || (isApproved() && resource.data.uid == uid());
+      allow write: if false;
+    }
+
     // ---- advances ---------------------------------------------------------
     //
     // Money handed over before the work existed. Each one is its own record

@@ -36,12 +36,15 @@ already stored — send the email for that.
 - **The work itself.** A task that was assigned and completed stays on the
   episode it belongs to, because it is a record of what was made rather than
   information about you. It carries no name once your user record is gone.
-- **Payment records** for work already paid for are kept while they are needed
-  as an account of what was paid, and no longer than one year.
+- **Payment records** for work already paid for are kept as an account of what
+  was paid. Each one is kept for up to one year; after that it is deleted and
+  its amount is added to a single total for its calendar year — the amount paid
+  that year and how many payments made it up, by month. Those yearly totals are
+  kept, because they are the record of money that changed hands.
 
-Everything on this app is deleted automatically after **one year** regardless
-of any request: episodes, tasks and the record of reminders sent are swept
-weekly once they are older than that. Nothing is kept indefinitely.
+Everything else on this app is deleted automatically after **one year**
+regardless of any request: episodes, tasks and the record of reminders sent are
+swept weekly once they are older than that.
 
 ## Questions
 

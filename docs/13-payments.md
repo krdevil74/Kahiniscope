@@ -367,7 +367,7 @@ image. So:
 
 | | Where | Kept | Read when |
 | --- | --- | --- | --- |
-| The payment | `payments/{id}` | a year, with everything else | always |
+| The payment | `payments/{id}` | a year, then folded into a yearly total | always |
 | The screenshot | `paymentProofs/{paymentId}` | **30 days** | somebody taps download |
 
 The payment keeps two small dates instead — `proofAttachedAt` and
@@ -448,6 +448,65 @@ keep working without a migration.
 
 ---
 
+## Old payments become yearly totals
+
+Added 6 December 2026. Everything else in the database is deleted after a
+year. **Payment data never is.** What somebody was paid in 2026 is something
+they may need in 2028, and "we deleted it" is not an answer they should get.
+
+Keeping every payment for ever is not the answer either — hundreds of small
+documents a year, read by every total on both sides of the app. So once a
+**paid** payment is older than the retention window, the weekly sweep
+(`purgeOldData`, Sundays 03:00) **folds** it:
+
+```
+Artist A: 100, 300, 500 paid in 2026, now older than a year
+  → paymentArchive/A_2026  { total: 900,  count: 3 }   and the three go
+
+Days later, 50 and 200 from 2026 cross the line
+  → paymentArchive/A_2026  { total: 1150, count: 5 }   and those two go
+```
+
+| Field | What it is |
+| --- | --- |
+| `uid`, `year` | whose, and which calendar year (Dhaka) the money was paid in |
+| `total`, `count` | everything folded so far for that year |
+| `fromAdvance` | the part of `total` that was settled from an advance |
+| `months` | `{ "1": { total, count }, … }` — twelve numbers at most |
+
+The months cost almost nothing and keep the admin's month-by-month chart
+honest: a bar for a folded month still draws, from the archive.
+
+The rules that matter:
+
+- **Only paid payments fold.** A pending one is money still owed and stays as
+  it is, however old.
+- **Adding up and deleting are one transaction** (`functions/src/payment-archive.ts`).
+  The archive and every payment are read inside it; a payment that is no
+  longer there has been folded already and is skipped. A retry, or two sweeps
+  racing, cannot count anything twice.
+- **Nothing can delete it by hand.** `payments`, `advances` and
+  `paymentArchive` are off the purge workflow's list.
+- **Clients cannot write it**, admins included — the same rule as `payments`.
+
+What the app does with it:
+
+| Where | What changed |
+| --- | --- |
+| Member · Summary | "Earned, all time" adds the folded years |
+| Member · Payments | the total adds the folded years; a **Year by year** block with a chip per year shows one total for the year picked |
+| Admin · Payments | folded months are added back to the bars; the year filter reaches back to the oldest folded year; an open month says how much of it is now only a yearly total |
+
+A year near the line is in both places — January folded, December still
+loose — and every figure adds the two.
+
+**One gap, on purpose:** the admin's Insights panel ("who did we pay most",
+"which episode cost most") groups individual payments, so for months older
+than a year it sees only what has not been folded yet. A folded total has no
+episode or task type left in it to group by.
+
+---
+
 ## Who can do what
 
 | | Member | Admin |
@@ -461,6 +520,8 @@ keep working without a migration.
 | Change a balance | ❌ | ❌ — Cloud Functions only |
 | Attach a payment screenshot | ❌ | ✅ — through a callable |
 | Read a payment screenshot | ✅ (their own) | ✅ (everyone's) |
+| Read yearly payment totals | ✅ (their own) | ✅ (everyone's) |
+| Write or delete them | ❌ | ❌ — the retention sweep only |
 
 Submitting is a direct Firestore write, because the rules can express exactly
 that transition and a round trip would make the one button a member has feel

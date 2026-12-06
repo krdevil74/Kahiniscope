@@ -156,3 +156,16 @@ test("the peak is what every bar is drawn against", () => {
   // Nothing at all must not become a division by zero in the chart.
   assert.equal(peakOf(monthlyActivity([], NOW)), 0);
 });
+
+test("all time includes years that have been folded into one total", () => {
+  const s = memberSummary(
+    [],
+    [payment({ status: "paid", finalAmount: 300, paidAt: ago(10) })],
+    NOW,
+    [{ uid: "u1", year: 2024, total: 1150, count: 5, fromAdvance: 0, months: {} }]
+  );
+  assert.equal(s.paidAllTime, 1450);
+  // The recent figures are the loose payments only — a folded year is by
+  // definition more than a year old.
+  assert.equal(s.paidLastYear, 300);
+});
